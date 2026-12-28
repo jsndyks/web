@@ -39,8 +39,8 @@
         margin: 0 auto;
         width: auto;
         height: auto;
-        max-width: 90cqw;
-        max-height: 90cqw;
+        max-width: 80cqw;
+        max-height: 80cqw;
         box-sizing: border-box;
         padding: 0.25em;
         border: 1px dashed #e0e0e0;
@@ -63,8 +63,8 @@
         margin: 0 auto;
         width: auto;
         height: auto;
-        max-width: 90%;
-        max-height: 90cqw;
+        max-width: 80%;
+        max-height: 80cqw;
     }
 
     .oneCol h2 {
