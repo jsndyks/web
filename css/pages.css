@@ -4,34 +4,43 @@
     .footer #text {display:none !important; font-size:0px}
     .footer a {display:none !important; font-size:0px}
 
+    .oneCol {
+        width: 80%;
+        margin: 0 auto;
+        font-size: 95%;
+        letter-spacing: 0.25px;
+        line-height: 1.65;
+        container-type: inline-size;
+    }
+
     p {
         padding-top:0.5em;
         padding-bottom:0.5em
     }
 
-img:not(.imgLink img) {
-    max-width: calc(100% - 8px);
-    height: auto;
-    box-sizing: border-box;
-    margin: 4px;
-    padding: 2px;
-    border: 1px dashed #e0e0e0;
-}
+    img:not(.imgLink img) {
+        max-width: calc(100% - 8px);
+        height: auto;
+        box-sizing: border-box;
+        margin: 4px;
+        padding: 2px;
+        border: 1px dashed #e0e0e0;
+    }
 
-.imgLink {
-    margin: 1em auto;
-    text-align: center;
-    border: none;
-}
+    .imgLink {
+        margin: 1em auto;
+        text-align: center;
+        border: none;
+    }
 
-.imgLink img {
-    display: block;
-    margin: 0 auto;
-    width: auto;
-    height: auto;
-    max-width: 80cqw;
-    max-height: 80cqw;
-    box-sizing: border-box;
-    padding: 0.25em;
-    border: 1px dashed #e0e0e0;
-}
+    .imgLink img {
+        display: block;
+        margin: 0 auto;
+        width: auto;
+        height: auto;
+        max-width: 90cqw;
+        max-height: 90cqw;
+        box-sizing: border-box;
+        padding: 0.25em;
+        border: 1px dashed #e0e0e0;
+    }
