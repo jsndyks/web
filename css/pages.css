@@ -26,8 +26,8 @@ img:not(.imgLink img) {
     margin: 0 auto;
     width: auto;
     height: auto;
-    max-width: 85vw;
-    max-height: 85vw;
+    max-width: 80vw;
+    max-height: 80vw;
     padding: 0.25em;
     border: 1px dashed #e0e0e0;
 }
