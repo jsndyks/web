@@ -7,5 +7,14 @@
     .footer a {display:none !important; font-size:0px}
 
 .smallPic {
-   width:80%; margin-top:0.5em 1em;
+    margin-top:0.5em 1em;
+    container-type: inline-size;
+    text-align: center;
+}
+
+.smallPic img {
+    max-width: 80%;
+    max-height: 80cqw;
+    width: auto;
+    height: auto;
 }
