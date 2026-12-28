@@ -11,6 +11,7 @@
         letter-spacing: 0.25px;
         line-height: 1.65;
         container-type: inline-size;
+        padding: 0;
     }
 
     p {
@@ -43,4 +44,25 @@
         box-sizing: border-box;
         padding: 0.25em;
         border: 1px dashed #e0e0e0;
+    }
+
+    .oneCol img {
+        max-width: calc(100% - 8px);
+        height: auto;
+        box-sizing: border-box;
+    }
+
+    .oneCol .imgLink {
+        width: 100%;
+        margin: 1em auto;
+        text-align: center;
+    }
+
+    .oneCol .imgLink img {
+        display: block;
+        margin: 0 auto;
+        width: auto;
+        height: auto;
+        max-width: 80%;
+        max-height: 80cqw;
     }
