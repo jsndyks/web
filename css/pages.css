@@ -17,11 +17,11 @@
         margin: 0.75em 1em;
         container-type: inline-size;
         text-align: center;
-        border:dashed #e0e0e0 1px
+        border:none
     }
     .imgLink img {
         width: auto;
         height: auto;
         padding:0.25em;
-        border:none
+        border:dashed #e0e0e0 1px
     }
