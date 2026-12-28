@@ -16,9 +16,7 @@ img:not(.imgLink img) {
 }
 
 .imgLink {
-    width: 85%;
     margin: 1em auto;
-    container-type: inline-size;
     text-align: center;
     border: none;
 }
@@ -28,9 +26,8 @@ img:not(.imgLink img) {
     margin: 0 auto;
     width: auto;
     height: auto;
-    max-width: 100cqw;
-    max-height: 100cqw;
-    box-sizing: border-box;
+    max-width: 85vw;
+    max-height: 85vw;
     padding: 0.25em;
     border: 1px dashed #e0e0e0;
 }
