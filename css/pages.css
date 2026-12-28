@@ -12,9 +12,9 @@
     img:not(.imgLink img) {margin:4px; padding:2px; border:1px dashed #e0e0e0}
 
     .imgLink {
-        max-width: 80%;
-        max-height: 80cqw;
-        margin: 0.75em 1em;
+        max-width: 85%;
+        max-height: 85cqw;
+        margin: 1em 1em;
         container-type: inline-size;
         text-align: center;
         border:none
