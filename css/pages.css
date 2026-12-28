@@ -10,8 +10,8 @@
     margin-top:0.5em 1em;
     container-type: inline-size;
     text-align: center;
+    border:dashed #e0e0e0 1px
 }
-
 .smallPic img {
     max-width: 80%;
     max-height: 80cqw;
