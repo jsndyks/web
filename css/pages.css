@@ -9,19 +9,28 @@
         padding-bottom:0.5em
     }
 
-    img:not(.imgLink img) {margin:4px; padding:2px; border:1px dashed #e0e0e0}
+img:not(.imgLink img) {
+    margin: 4px;
+    padding: 2px;
+    border: 1px dashed #e0e0e0;
+}
 
-    .imgLink {
-        max-width: 85%;
-        max-height: 85cqw;
-        margin: 1em 1em;
-        container-type: inline-size;
-        text-align: center;
-        border:none
-    }
-    .imgLink img {
-        width: auto;
-        height: auto;
-        padding:0.25em;
-        border:dashed #e0e0e0 1px
-    }
+.imgLink {
+    width: 85%;
+    margin: 1em auto;
+    container-type: inline-size;
+    text-align: center;
+    border: none;
+}
+
+.imgLink img {
+    display: block;
+    margin: 0 auto;
+    width: auto;
+    height: auto;
+    max-width: 100cqw;
+    max-height: 100cqw;
+    box-sizing: border-box;
+    padding: 0.25em;
+    border: 1px dashed #e0e0e0;
+}
