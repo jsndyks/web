@@ -5,3 +5,7 @@
     .footer a {color:rgba(0,0,0,0) !important; font-size:0px}
     .footer #text {display:none !important; font-size:0px}
     .footer a {display:none !important; font-size:0px}
+
+.smallPic {
+   width:80%; margin-top:0.5em 1em;
+}
