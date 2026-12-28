@@ -10,6 +10,9 @@
     }
 
 img:not(.imgLink img) {
+    max-width: calc(100% - 8px);
+    height: auto;
+    box-sizing: border-box;
     margin: 4px;
     padding: 2px;
     border: 1px dashed #e0e0e0;
@@ -26,8 +29,9 @@ img:not(.imgLink img) {
     margin: 0 auto;
     width: auto;
     height: auto;
-    max-width: 80vw;
-    max-height: 80vw;
+    max-width: 80cqw;
+    max-height: 80cqw;
+    box-sizing: border-box;
     padding: 0.25em;
     border: 1px dashed #e0e0e0;
 }
