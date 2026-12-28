@@ -66,3 +66,7 @@
         max-width: 90%;
         max-height: 90cqw;
     }
+
+    .oneCol h2 {
+        clear:both;
+    }
