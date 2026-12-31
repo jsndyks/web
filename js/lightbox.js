@@ -1,4 +1,4 @@
-/* Lightbox v10 — chronological portrait playback with eye alignment; existing gallery controls retained. */
+/* Lightbox v11.1 — chronological portrait playback with eye alignment; existing gallery controls retained. */
 (() => {
     const photos = Array.from(
         document.querySelectorAll('.imgLink a[href], .smallPic a[href]')
@@ -21,8 +21,8 @@
                 <div class="portrait-layer"><div class="portrait-crop"><img class="portrait-source" alt="" draggable="false"></div></div>
                 <div id="eyeGuides" aria-hidden="true"></div>
                 <div id="portraitDate"><span id="portraitMonth"></span> <span id="portraitYear"></span></div>
-                <button type="button" id="portraitReverse" class="portrait-direction" title="Play backwards" aria-label="Play backwards">&lt;&lt;</button>
-                <button type="button" id="portraitForward" class="portrait-direction" title="Play forwards" aria-label="Play forwards">&gt;&gt;</button>
+                <button type="button" id="portraitReverse" class="portrait-direction" title="Play backwards" aria-label="Play backwards">&laquo;</button>
+                <button type="button" id="portraitForward" class="portrait-direction" title="Play forwards" aria-label="Play forwards">&raquo;</button>
                 <div id="portraitHUD">
                     <button type="button" id="portraitFaster" title="Faster (↑)" aria-label="Faster playback">↑</button>
                     <button type="button" id="portraitPause" title="Pause / resume (Space)" aria-label="Pause playback">Ⅱ</button>
@@ -307,7 +307,7 @@
             padding: 0;
             border: none;
             font: 500 22px/1 system-ui, sans-serif;
-            letter-spacing: -.12em;
+            letter-spacing: normal;
             opacity: .55;
         }
         #photoLightbox #portraitViewport .portrait-direction[aria-pressed="true"] {
@@ -424,7 +424,7 @@
 
     function updateImageHint() {
         image.title = gridByPhoto.has(current)
-            ? 'click to play monthly portraits'
+            ? 'click a portrait to play from that month'
             : 'click for high resolution image in new tab';
         image.style.cursor = 'pointer';
         image.setAttribute('aria-label', image.alt + '. ' + image.title);
@@ -630,9 +630,13 @@
         ].filter(Boolean);
         const speed = (normalInterval / p.interval).toFixed(2) + '×';
         portraitStatus.textContent = [speed, p.interval.toFixed(2) + 's', ...flags].join(' · ');
-        portraitStatus.title = frame && !frame.eyes
+        const alignment = visible && !visible.eyes
             ? 'No usable eye landmarks: original framing'
             : 'Eye-aligned portrait';
+        const shown = p.activeLayer >= 0 ? layers[p.activeLayer].image : null;
+        portraitStatus.title = shown && shown.naturalWidth && shown.naturalHeight
+            ? alignment + ' · ' + shown.naturalWidth + ' × ' + shown.naturalHeight + ' grid'
+            : alignment;
         portraitPause.textContent = p.paused ? (p.direction < 0 ? '◀' : '▶') : 'Ⅱ';
         portraitPause.setAttribute('aria-label', p.paused ? 'Resume playback' : 'Pause playback');
         portraitViewport.title = p.paused ? 'Click to resume' : 'Click to pause';
@@ -799,7 +803,32 @@
         schedulePortrait(p);
     }
 
-    async function startPortraitPlayback() {
+    // Use the displayed grid's proportions, then test against the original
+    // sheet's crop coordinates. The label strip is outside the portrait area.
+    function startingFrame(frames, photoIndex, point) {
+        let closest = -1;
+        let best = Infinity;
+        for (let i = 0; i < frames.length; i++) {
+            const frame = frames[i];
+            if (frame.photoIndex !== photoIndex) continue;
+            if (!point) return i; // Keyboard activation has no selected tile.
+            const x = point.x * frame.width;
+            const y = point.y * frame.height;
+            const c = frame.crop;
+            const dx = Math.max(c.x - x, 0, x - c.x - c.width);
+            const dy = Math.max(c.y - y, 0, y - c.y - c.height);
+            // Allow for the calibration inset. Split gutters at the midpoint.
+            if (dx > c.width * 0.02 || dy > c.height * 0.02) continue;
+            const distance = dx * dx + dy * dy;
+            if (distance < best) {
+                closest = i;
+                best = distance;
+            }
+        }
+        return closest;
+    }
+
+    async function startPortraitPlayback(point) {
         if (playback || !gridByPhoto.has(current)) return;
         const p = {
             selectedPhoto: current, direction: 1, frames: [], index: 0, interval: normalInterval,
@@ -835,12 +864,12 @@
             p.frames = buildTimeline(late);
             if (!p.loading && p.paused) showPortrait(p.index);
         });
-        if (!p.frames.length) {
+        const first = startingFrame(p.frames, p.selectedPhoto, point);
+        if (first < 0) {
             stopPortraitPlayback(true);
             return;
         }
-        const first = p.frames.findIndex(f => f.photoIndex === p.selectedPhoto && f.month === 1);
-        p.index = Math.max(0, first);
+        p.index = first;
         showPortrait(p.index);
     }
 
@@ -888,9 +917,21 @@
         schedulePortrait(p);
     }
 
-    function handleGridClick() {
-        if (gridByPhoto.has(current)) startPortraitPlayback();
-        else showFullPhoto();
+    function handleGridClick(event) {
+        if (!gridByPhoto.has(current)) return showFullPhoto();
+        if (!event || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) ||
+            (event.detail === 0 && event.clientX === 0 && event.clientY === 0)) {
+            return startPortraitPlayback();
+        }
+        // Capture coordinates before the yearly grid is hidden or resized.
+        const rect = image.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const point = {
+            x: (event.clientX - rect.left) / rect.width,
+            y: (event.clientY - rect.top) / rect.height
+        };
+        if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return;
+        startPortraitPlayback(point);
     }
 
     // One step immediately, then continue in the selected direction.
