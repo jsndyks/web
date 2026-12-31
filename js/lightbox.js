@@ -1,4 +1,4 @@
-/* Lightbox v11.2 — chronological portrait playback with eye alignment; existing gallery controls retained. */
+/* Lightbox v12 — chronological portrait playback with eye alignment; existing gallery controls retained. */
 (() => {
     const photos = Array.from(
         document.querySelectorAll('.imgLink a[href], .smallPic a[href]')
@@ -372,15 +372,16 @@
         el, crop: el.querySelector('.portrait-crop'), image: el.querySelector('.portrait-source'), frame: null
     }));
 
-    // Only the person pages get portrait mode; all other galleries
-    // use the unchanged v4 click-to-open-original behaviour.
+    // Year pages mix several people with ordinary gallery photos.
     const pageURL = new URL(window.location.href);
     const personMatch = pageURL.pathname.match(/\/(alma|nell|brook|fred)(?:\/index\.(?:html?|md))?\/?$/i);
     const person = personMatch ? personMatch[1].toLowerCase() : null;
+    const yearMatch = pageURL.pathname.match(/\/(20\d{2})(?:\/index\.(?:html?|md))?\/?$/i);
+    const pageYear = yearMatch ? Number(yearMatch[1]) : null;
     let siteRoot = null;
-    if (person) {
+    if (person || pageYear) {
         const directory = new URL(pageURL.href);
-        directory.pathname = directory.pathname.replace(/index\.(?:html?|md)$/i, '');
+        directory.pathname = directory.pathname.replace(/index\.(?:html?|md)\/?$/i, '');
         if (!directory.pathname.endsWith('/')) directory.pathname += '/';
         directory.search = '';
         directory.hash = '';
@@ -392,12 +393,25 @@
         return u.origin + u.pathname;
     }
 
-    const gridLinks = person ? photos.map((link, photoIndex) => {
+    // Match only a local yearly portrait basename with the correct year suffix.
+    // A landscape resolution alone does not identify a portrait sheet.
+    function yearGridOwner(url, year) {
+        const name = url.pathname.split('/').pop();
+        const match = name.match(/^(alma|nell|brook|iko|fred)(\d{2})-3600x2400\.jpg$/i);
+        if (!match || match[2] !== String(year).slice(-2) ||
+            urlKey(url.href) !== urlKey(new URL(year + '/' + name, siteRoot).href)) return null;
+        const owner = match[1].toLowerCase();
+        return owner === 'iko' ? 'brook' : owner;
+    }
+
+    const gridLinks = siteRoot ? photos.map((link, photoIndex) => {
         const url = new URL(link.href, document.baseURI);
         const match = url.pathname.match(/\/(20\d{2})\/[^/]+-3600x2400\.jpg$/i);
         if (!match) return null;
+        const owner = person || yearGridOwner(url, pageYear);
+        if (!owner) return null;
         const thumb = link.querySelector('img').src;
-        return { photoIndex, year: Number(match[1]), url: url.href, thumbnail: thumb, medium: mediumSizeURL(thumb) };
+        return { owner, photoIndex, year: Number(match[1]), url: url.href, thumbnail: thumb, medium: mediumSizeURL(thumb) };
     }).filter(Boolean).sort((a,b) => a.year - b.year || a.photoIndex - b.photoIndex) : [];
     const gridByPhoto = new Map(gridLinks.map(grid => [grid.photoIndex, grid]));
 
@@ -490,10 +504,9 @@
         window.open(originalURL, '_blank', 'noopener');
     }
 
-    // The alignment JSON is loaded only on a person page when its
-    // lightbox is opened. Missing data never prevents ordinary viewing.
+    // Fetch only when a recognised portrait grid opens.
     function loadCalibration() {
-        if (!person || !siteRoot) return Promise.resolve(null);
+        if (!siteRoot) return Promise.resolve(null);
         if (!calibrationPromise) {
             calibrationPromise = fetch(new URL('json/portrait-alignment.json', siteRoot).href, {cache:'no-cache'})
                 .then(response => {
@@ -504,6 +517,21 @@
                 .catch(() => null);
         }
         return calibrationPromise;
+    }
+
+    // A late or manually loaded JSON can add earlier years to a year-page
+    // timeline. Keep the current month by source, not its old array index.
+    function refreshTimeline(p, data) {
+        const frames = buildTimeline(data);
+        const key = f => urlKey(f.url) + '#' + f.month;
+        const active = key(p.frames[p.index]);
+        const index = frames.findIndex(f => key(f) === active);
+        if (index < 0 || !frames[index].measured) return false;
+        const measured = new Set(frames.filter(f => f.eyes).map(key));
+        if (p.frames.some(f => f.eyes && !measured.has(key(f)))) return false;
+        p.frames = frames;
+        p.index = index;
+        return true;
     }
 
     // Browsers may block fetch on file:// pages. Allow a local preview of
@@ -520,11 +548,8 @@
                 const data = JSON.parse(await file.text());
                 if (playback !== p) return;
                 if (!data || data.schemaVersion !== 1 || !data.pages) throw Error();
-                const frames = buildTimeline(data);
-                if (!frames[p.index].measured || frames.some((f,i) =>
-                    p.frames[i].eyes && !f.eyes)) throw Error();
+                if (!refreshTimeline(p, data)) throw Error();
                 calibrationPromise = Promise.resolve(data);
-                p.frames = frames;
                 showPortrait(p.index);
             } catch (_) {
                 if (playback === p) portraitStatus.textContent = 'Check alignment file · L to retry';
@@ -561,14 +586,36 @@
             m.x >= 0 && m.x <= crop.width && m.y >= 0 && m.y <= crop.height;
     }
 
+    // Other years are not linked from the annual gallery. Follow the
+    // selected person's actual JSON paths, retaining the current page link.
+    function annualTimelineLinks(selected, records) {
+        const years = new Map([[selected.year, selected]]);
+        for (const grid of records) {
+            if (!grid || !Number.isInteger(grid.year) || years.has(grid.year) ||
+                typeof grid.image !== 'string') continue;
+            let source;
+            try { source = new URL(grid.image, siteRoot); } catch (_) { continue; }
+            if (yearGridOwner(source, grid.year) !== selected.owner) continue;
+            const stem = source.pathname.split('/').pop().replace(/-3600x2400\.jpg$/i, '');
+            const thumb = new URL('img/' + stem + '-900x600.jpg', source).href;
+            years.set(grid.year, {owner:selected.owner, photoIndex:null, year:grid.year,
+                url:source.href, thumbnail:thumb, medium:mediumSizeURL(thumb)});
+        }
+        return [...years.values()].sort((a,b) => a.year - b.year);
+    }
+
     function buildTimeline(data) {
         const byImage = new Map();
-        const records = data && Array.isArray(data.pages[person]) ? data.pages[person] : [];
+        const selected = gridByPhoto.get(current);
+        if (pageYear && !selected) return [];
+        const owner = person || selected.owner;
+        const records = data && Array.isArray(data.pages[owner]) ? data.pages[owner] : [];
+        const links = pageYear ? annualTimelineLinks(selected, records) : gridLinks;
         for (const grid of records) {
             if (!grid || typeof grid.image !== 'string') continue;
             try { byImage.set(urlKey(new URL(grid.image, siteRoot).href), grid); } catch (_) {}
         }
-        return gridLinks.flatMap(link => {
+        return links.flatMap(link => {
             const grid = byImage.get(urlKey(link.url));
             const width = grid && Number.isFinite(grid.width) && grid.width > 0 ? grid.width : 3600;
             const height = grid && Number.isFinite(grid.height) && grid.height > 0 ? grid.height : 2400;
@@ -887,8 +934,7 @@
         p.frames = buildTimeline(data);
         if (!data) pending.then(late => {
             if (!late || playback !== p || calibrationPromise !== pending) return;
-            p.frames = buildTimeline(late);
-            if (!p.loading && p.paused) showPortrait(p.index);
+            if (refreshTimeline(p, late)) showPortrait(p.index);
         });
         const first = startingFrame(p.frames, p.selectedPhoto, point);
         if (first < 0) {
@@ -917,7 +963,7 @@
         }
         portraitViewport.hidden = true;
         portraitBack.hidden = true;
-        const selected = p.displayed ? p.displayed.photoIndex : p.selectedPhoto;
+        const selected = !pageYear && p.displayed ? p.displayed.photoIndex : p.selectedPhoto;
         if (returnToGrid && lightbox.open) {
             showPhoto(selected);
             image.focus({preventScroll:true});
