@@ -1,4 +1,4 @@
-/* Lightbox v11.1 — chronological portrait playback with eye alignment; existing gallery controls retained. */
+/* Lightbox v11.2 — chronological portrait playback with eye alignment; existing gallery controls retained. */
 (() => {
     const photos = Array.from(
         document.querySelectorAll('.imgLink a[href], .smallPic a[href]')
@@ -431,8 +431,32 @@
         portraitOriginal.hidden = !gridByPhoto.has(current);
     }
 
-    // If a medium image is missing, use the existing thumbnail.
-    // Never request the original automatically.
+    // Warm one original only after its medium image is on screen.
+    // Ordinary galleries benefit from browser caching. Portrait playback
+    // can also take ownership of the exact Image, even during download.
+    let warmOriginal = null;
+
+    function warmImage(url) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = url;
+        if (typeof img.decode === 'function') img.decode().catch(() => {});
+        return img;
+    }
+
+    function releaseOriginal() {
+        if (warmOriginal && !warmOriginal.complete) warmOriginal.removeAttribute('src');
+        warmOriginal = null;
+    }
+
+    image.addEventListener('load', () => {
+        if (!lightbox.open || playback || image.hidden || !image.complete ||
+            !image.naturalWidth || image.src !== mediumURL || !originalURL ||
+            originalURL === image.src || warmOriginal) return;
+        warmOriginal = warmImage(originalURL);
+    });
+
+    // Keep the thumbnail fallback lightweight if the medium file fails.
     function loadMedium() {
         image.onerror = mediumURL === thumbnailURL ? null : () => {
             image.onerror = null;
@@ -449,6 +473,7 @@
 
         thumbnailURL = thumbnail.src;
         mediumURL = mediumSizeURL(thumbnailURL);
+        if (warmOriginal && warmOriginal.src !== link.href) releaseOriginal();
         originalURL = link.href;
 
         image.alt = thumbnail.alt || `Photograph ${current + 1}`;
@@ -723,11 +748,7 @@
         const next = p.frames[adjacentGridIndex(p, frame)];
         if (!next || next.url === frame.url || p.prefetchURL === next.url) return;
         p.prefetchURL = next.url;
-        p.prefetch = new Image();
-        p.prefetch.decoding = 'async';
-        p.prefetch.src = next.url;
-        // Warming is optional. Normal playback retries with its usual fallbacks.
-        if (typeof p.prefetch.decode === 'function') p.prefetch.decode().catch(() => {});
+        p.prefetch = warmImage(next.url);
     }
 
     async function showPortrait(index) {
@@ -836,6 +857,11 @@
             sourceGrid: null, sourceURL: null, cancelLoad: null,
             request: 0, activeLayer: -1, displayed: null, prefetch: null, prefetchURL: ''
         };
+        if (warmOriginal && warmOriginal.src === gridByPhoto.get(current).url) {
+            p.prefetch = warmOriginal;
+            p.prefetchURL = warmOriginal.src;
+            warmOriginal = null;
+        }
         playback = p;
         lightbox.classList.add('portrait-mode');
         for (const layer of layers) {
@@ -1094,6 +1120,7 @@
         if (playback) stopPortraitPlayback(false);
         if (isFullscreen()) leaveFullscreen();
         image.onerror = null;
+        releaseOriginal();
         image.removeAttribute('src');
     });
 })();
