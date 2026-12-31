@@ -1,4 +1,4 @@
-/* Lightbox v8 — chronological portrait playback with eye alignment; existing gallery controls retained. */
+/* Lightbox v9 — chronological portrait playback with eye alignment; existing gallery controls retained. */
 (() => {
     const photos = Array.from(
         document.querySelectorAll('.imgLink a[href], .smallPic a[href]')
@@ -589,33 +589,50 @@
         clearPortraitTimer(p);
         if (playback !== p || p.paused || p.loading || !p.frames.length) return;
         p.timer = setTimeout(() => {
-            if (playback === p) showPortrait(p.index + 1);
+            if (playback === p) {
+                const frame = p.frames[p.index];
+                const unavailable = p.sourceGrid === frame.url && !p.sourceURL;
+                showPortrait(p.index + (unavailable ? 13 - frame.month : 1));
+            }
         }, Math.round(p.interval * 1000));
     }
 
-    // Decode a source before fading. Fallback images retain the same
-    // full-grid pixel coordinate system, since only their resolution differs.
-    async function loadPortraitSource(img, url) {
+    // A browser may leave decode() pending even after load. Use the
+    // image events and a finite deadline, including on a stalled network.
+    function loadPortraitSource(p, img, url, limit) {
         if (img.src !== url) img.src = url;
-        if (img.complete && img.naturalWidth > 0) return true;
-        if (typeof img.decode === 'function') {
-            try {
-                await img.decode();
-                return img.src === url && img.naturalWidth > 0;
-            } catch (_) { return false; }
-        }
+        if (img.complete) return Promise.resolve(img.naturalWidth > 0);
         return new Promise(resolve => {
             const done = ok => {
+                clearTimeout(timer);
                 img.removeEventListener('load', loaded);
                 img.removeEventListener('error', failed);
-                resolve(ok && img.src === url);
+                p.cancelLoad = null;
+                resolve(ok && img.src === url && img.naturalWidth > 0);
             };
             const loaded = () => done(true);
             const failed = () => done(false);
+            const timer = setTimeout(() => done(img.complete), limit);
+            p.cancelLoad = failed;
             img.addEventListener('load', loaded);
             img.addEventListener('error', failed);
-            if (img.complete) done(img.naturalWidth > 0);
+            if (img.complete) loaded();
         });
+    }
+
+    function takePrefetch(p, layer, frame) {
+        if (!p.prefetch || p.prefetchURL !== frame.url) return;
+        const ready = p.prefetch;
+        p.prefetch = null;
+        p.prefetchURL = '';
+        if (ready.complete && !ready.naturalWidth) return;
+        // Move the warmed image itself into the hidden layer, even if it
+        // is still downloading. The outgoing portrait remains untouched.
+        ready.className = 'portrait-source';
+        ready.draggable = false;
+        ready.alt = '';
+        layer.image.replaceWith(ready);
+        layer.image = ready;
     }
 
     function setFrameGeometry(layer, frame) {
@@ -656,6 +673,7 @@
         if (!p || !p.frames.length) return;
         clearPortraitTimer(p);
         clearPortraitFade(p);
+        if (p.cancelLoad) p.cancelLoad();
         p.index = ((index % p.frames.length) + p.frames.length) % p.frames.length;
         const frame = p.frames[p.index];
         const request = ++p.request;
@@ -667,19 +685,25 @@
         const layer = layers[slot];
         layer.el.style.transition = 'none';
         layer.el.style.opacity = '0';
+        takePrefetch(p, layer, frame);
         setFrameGeometry(layer, frame);
 
         let loaded = false;
         let usedURL = null;
-        const urls = [...new Set([frame.url, frame.medium, frame.thumbnail].filter(Boolean))];
+        // When January falls back, use that same working source for the
+        // remaining months instead of waiting for a dead URL every time.
+        const preferred = p.sourceGrid === frame.url ? p.sourceURL : null;
+        const urls = [...new Set([preferred, frame.url, frame.medium, frame.thumbnail].filter(Boolean))];
         for (const url of urls) {
             if (playback !== p || request !== p.request) return;
-            loaded = await loadPortraitSource(layer.image, url);
+            loaded = await loadPortraitSource(p, layer.image, url, url === frame.url ? 2500 : 1500);
             if (loaded) { usedURL = url; break; }
         }
         if (playback !== p || request !== p.request) return;
 
         p.loading = false;
+        p.sourceGrid = frame.url;
+        p.sourceURL = usedURL;
         p.lowResolution = usedURL !== null && usedURL !== frame.url;
         if (!loaded) {
             // Keep the previous frame when a whole year's files are unavailable.
@@ -722,6 +746,7 @@
         const p = {
             selectedPhoto: current, frames: [], index: 0, interval: normalInterval,
             paused: false, loading: true, lowResolution: false, timer: null, fadeTimer: null,
+            sourceGrid: null, sourceURL: null, cancelLoad: null,
             request: 0, activeLayer: -1, displayed: null, prefetch: null, prefetchURL: ''
         };
         playback = p;
@@ -738,9 +763,20 @@
         portraitViewport.focus({preventScroll:true});
         updatePortraitStatus(p, null, true);
 
-        const data = await loadCalibration();
+        // A stalled JSON request must not hold the first January forever.
+        const pending = loadCalibration();
+        let deadline;
+        const data = await Promise.race([pending, new Promise(resolve => {
+            deadline = setTimeout(() => resolve(null), 5000);
+        })]);
+        clearTimeout(deadline);
         if (playback !== p || !lightbox.open) return;
         p.frames = buildTimeline(data);
+        if (!data) pending.then(late => {
+            if (!late || playback !== p || calibrationPromise !== pending) return;
+            p.frames = buildTimeline(late);
+            if (!p.loading && p.paused) showPortrait(p.index);
+        });
         if (!p.frames.length) {
             stopPortraitPlayback(true);
             return;
@@ -755,6 +791,7 @@
         if (!p) return;
         clearPortraitTimer(p);
         clearPortraitFade(p);
+        if (p.cancelLoad) p.cancelLoad();
         playback = null;
         lightbox.classList.remove('portrait-mode');
         p.request++;
