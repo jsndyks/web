@@ -1,4 +1,4 @@
-/* Lightbox v5 — chronological portrait playback with eye alignment; existing gallery controls retained. */
+/* Lightbox v7 — chronological portrait playback with eye alignment; existing gallery controls retained. */
 (() => {
     const photos = Array.from(
         document.querySelectorAll('.imgLink a[href], .smallPic a[href]')
@@ -19,6 +19,7 @@
             <div id="portraitViewport" hidden tabindex="0" role="group" aria-label="Monthly portrait playback">
                 <div class="portrait-layer"><div class="portrait-crop"><img class="portrait-source" alt="" draggable="false"></div></div>
                 <div class="portrait-layer"><div class="portrait-crop"><img class="portrait-source" alt="" draggable="false"></div></div>
+                <div id="eyeGuides" aria-hidden="true"></div>
                 <div id="portraitHUD">
                     <button type="button" id="portraitFaster" title="Faster (↑)" aria-label="Faster playback">↑</button>
                     <button type="button" id="portraitPause" title="Pause / resume (Space)" aria-label="Pause playback">Ⅱ</button>
@@ -110,12 +111,44 @@
             grid-row: 1;
             justify-self: center;
             width: min(100%, 83vh);
-            aspect-ratio: 24 / 25;
+            box-sizing: border-box;
+            border: 64px solid white;
+            padding: 0;
+            margin: 0;
+            align-self: center;
             background: #000;
-            overflow: hidden;
+            overflow: visible;
             isolation: isolate;
             cursor: pointer;
         }
+
+        /* Keep the inner photo at 24:25 regardless of the frame thickness. */
+        #photoLightbox #portraitViewport::before {
+            content: "";
+            display: block;
+            aspect-ratio: 24 / 25;
+        }
+        #photoLightbox #eyeGuides {
+            display: none;
+            position: absolute;
+            inset: 0;
+            z-index: 3;
+            pointer-events: none;
+        }
+        #photoLightbox #portraitViewport.guides #eyeGuides { display: block; }
+        #photoLightbox #eyeGuides::before, #photoLightbox #eyeGuides::after {
+            content: "";
+            position: absolute;
+            top: 42%;
+            left: 36%;
+            width: 14px;
+            height: 14px;
+            border: 1px solid cyan;
+            border-radius: 50%;
+            box-shadow: 0 0 0 1px black, inset 0 0 0 1px black;
+            transform: translate(-50%,-50%);
+        }
+        #photoLightbox #eyeGuides::after { left: 64%; }
 
         #photoLightbox #portraitViewport:focus-visible {
             outline: 1px solid rgba(255,255,255,0.4);
@@ -136,7 +169,9 @@
             left: 0;
             top: 0;
             overflow: hidden;
-            transform-origin: 0 0;
+            transform-origin: 0 0 !important;
+            transition: none !important;
+            animation: none !important;
             box-sizing: content-box;
             padding: 0;
             margin: 0;
@@ -147,6 +182,14 @@
         #photoLightbox #portraitViewport .portrait-source {
             position: absolute;
             display: block;
+            /* Site-wide responsive image and hover rules must never
+               resize, animate or shift the sheet inside its crop. */
+            object-fit: fill !important;
+            transform: none !important;
+            transition: none !important;
+            animation: none !important;
+            right: auto !important;
+            bottom: auto !important;
             max-width: none !important;
             max-height: none !important;
             min-width: 0;
@@ -163,16 +206,17 @@
             position: absolute;
             z-index: 4;
             left: 50%;
-            bottom: 8px;
-            transform: translateX(-50%);
+            bottom: -32px;
+            transform: translate(-50%,50%);
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 3px;
-            max-width: 98%;
+            width: max-content;
+            max-width: calc(100% + 112px);
             white-space: nowrap;
             color: #ddd;
-            background: rgba(0,0,0,0.46);
+            background: #333;
             border-radius: 5px;
             padding: 2px 4px;
             font: 13px/1.4 system-ui, sans-serif;
@@ -216,6 +260,22 @@
         }
         #photoLightbox.lightbox-expanded #portraitViewport {
             width: min(100%, 91vh);
+        }
+        @media (max-width: 600px), (max-height: 520px) {
+            #photoLightbox #portraitHUD { white-space: normal; }
+            #photoLightbox #portraitStatus { text-align: center; }
+
+            #photoLightbox #lightboxStage:has(#portraitViewport:not([hidden])) {
+                gap: 0; grid-template-columns: 0 minmax(0, 1fr) 0;
+            }
+            #photoLightbox #lightboxStage:has(#portraitViewport:not([hidden])) :is(#prevPhoto,#nextPhoto) {
+                z-index: 5;
+                justify-self: center;
+                color: #222;
+                position: relative;
+            }
+            #photoLightbox #prevPhoto { left: 30px; }
+            #photoLightbox #nextPhoto { right: 30px; }
         }
         @media (max-width: 480px) {
             #photoLightbox #portraitHUD { font-size: 11px; gap: 1px; }
@@ -335,7 +395,7 @@
     function loadCalibration() {
         if (!person || !siteRoot) return Promise.resolve(null);
         if (!calibrationPromise) {
-            calibrationPromise = fetch(new URL('portrait-alignment.json', siteRoot).href)
+            calibrationPromise = fetch(new URL('json/portrait-alignment.json', siteRoot).href, {cache:'no-cache'})
                 .then(response => {
                     if (!response.ok) throw new Error('Alignment JSON not found');
                     return response.json();
@@ -344,6 +404,33 @@
                 .catch(() => null);
         }
         return calibrationPromise;
+    }
+
+    // Browsers may block fetch on file:// pages. Allow a local preview of
+    // a replacement JSON without publishing it or writing to the site.
+    function chooseCalibration(p) {
+        if (!p.frames.length) return;
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,application/json';
+        input.onchange = async () => {
+            const file = input.files[0];
+            if (!file || playback !== p) return;
+            try {
+                const data = JSON.parse(await file.text());
+                if (playback !== p) return;
+                if (!data || data.schemaVersion !== 1 || !data.pages) throw Error();
+                const frames = buildTimeline(data);
+                if (!frames[p.index].measured || frames.some((f,i) =>
+                    p.frames[i].eyes && !f.eyes)) throw Error();
+                calibrationPromise = Promise.resolve(data);
+                p.frames = frames;
+                showPortrait(p.index);
+            } catch (_) {
+                if (playback === p) portraitStatus.textContent = 'Check alignment file · L to retry';
+            }
+        };
+        input.click();
     }
 
     function fallbackCrop(width, height, month) {
@@ -414,7 +501,7 @@
 
     function updatePortraitTransforms() {
         if (!playback || portraitViewport.hidden) return;
-        const rect = portraitViewport.getBoundingClientRect();
+        const rect = layers[0].el.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         for (const layer of layers) {
             if (layer.frame) layer.crop.style.transform = frameTransform(layer.frame, rect.width, rect.height);
@@ -457,6 +544,7 @@
         const flags = [
             loading ? 'loading…' : '',
             p.paused ? 'paused' : '',
+            frame && !frame.measured ? 'L to load JSON' : '',
             frame && !frame.eyes ? 'unaligned' : '',
             p.lowResolution ? 'preview' : ''
         ].filter(Boolean);
@@ -508,12 +596,15 @@
             width: frame.crop.width + 'px',
             height: frame.crop.height + 'px'
         });
-        Object.assign(layer.image.style, {
+        const geometry = {
             left: -frame.crop.x + 'px',
             top: -frame.crop.y + 'px',
             width: frame.width + 'px',
             height: frame.height + 'px'
-        });
+        };
+        for (const [name,value] of Object.entries(geometry)) {
+            layer.image.style.setProperty(name, value, 'important');
+        }
         layer.image.alt = '';
         updatePortraitTransforms();
     }
@@ -793,6 +884,12 @@
         } else if (playback && event.key === ' ') {
             event.preventDefault();
             togglePortraitPause();
+        } else if (playback && event.key.toLowerCase() === 'l') {
+            event.preventDefault();
+            if (!event.repeat) chooseCalibration(playback);
+        } else if (playback && event.key.toLowerCase() === 'g') {
+            event.preventDefault();
+            portraitViewport.classList.toggle('guides');
         } else if (event.key.toLowerCase() === 'f') {
             event.preventDefault();
             toggleFullscreen();
