@@ -1,4 +1,4 @@
-/* Lightbox v9 — chronological portrait playback with eye alignment; existing gallery controls retained. */
+/* Lightbox v10 — chronological portrait playback with eye alignment; existing gallery controls retained. */
 (() => {
     const photos = Array.from(
         document.querySelectorAll('.imgLink a[href], .smallPic a[href]')
@@ -20,6 +20,9 @@
                 <div class="portrait-layer"><div class="portrait-crop"><img class="portrait-source" alt="" draggable="false"></div></div>
                 <div class="portrait-layer"><div class="portrait-crop"><img class="portrait-source" alt="" draggable="false"></div></div>
                 <div id="eyeGuides" aria-hidden="true"></div>
+                <div id="portraitDate"><span id="portraitMonth"></span> <span id="portraitYear"></span></div>
+                <button type="button" id="portraitReverse" class="portrait-direction" title="Play backwards" aria-label="Play backwards">&lt;&lt;</button>
+                <button type="button" id="portraitForward" class="portrait-direction" title="Play forwards" aria-label="Play forwards">&gt;&gt;</button>
                 <div id="portraitHUD">
                     <button type="button" id="portraitFaster" title="Faster (↑)" aria-label="Faster playback">↑</button>
                     <button type="button" id="portraitPause" title="Pause / resume (Space)" aria-label="Pause playback">Ⅱ</button>
@@ -265,23 +268,63 @@
             #photoLightbox #portraitHUD { white-space: normal; }
             #photoLightbox #portraitStatus { text-align: center; }
 
-            #photoLightbox #lightboxStage:has(#portraitViewport:not([hidden])) {
-                gap: 0; grid-template-columns: 0 minmax(0, 1fr) 0;
-            }
-            #photoLightbox #lightboxStage:has(#portraitViewport:not([hidden])) :is(#prevPhoto,#nextPhoto) {
-                z-index: 5;
-                justify-self: center;
-                color: #222;
-                position: relative;
-            }
-            #photoLightbox #prevPhoto { left: 30px; }
-            #photoLightbox #nextPhoto { right: 30px; }
         }
+        #photoLightbox #portraitViewport { --status-size: 13px; }
+        #photoLightbox #portraitHUD { font-size: var(--status-size); }
         @media (max-width: 480px) {
-            #photoLightbox #portraitHUD { font-size: 11px; gap: 1px; }
+            #photoLightbox #portraitViewport { --status-size: 11px; }
+            #photoLightbox #portraitHUD { gap: 1px; }
             #photoLightbox #portraitHUD button { font-size: 13px; padding: 5px; }
         }
-
+        #photoLightbox #portraitDate {
+            position: absolute;
+            top: -32px;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: grid;
+            grid-template-columns: 2.45em 4ch;
+            gap: .32em;
+            font: 600 calc(2 * var(--status-size))/1 system-ui, sans-serif;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            color: #161616;
+            pointer-events: none;
+        }
+        #photoLightbox #portraitMonth { text-align: right; }
+        #photoLightbox #portraitYear { text-align: left; }
+        #photoLightbox.portrait-mode #lightboxStage {
+            grid-template-columns: 0 minmax(0, 1fr) 0;
+            gap: 0;
+        }
+        #photoLightbox.portrait-mode #prevPhoto,
+        #photoLightbox.portrait-mode #nextPhoto { display: none !important; }
+        #photoLightbox #portraitViewport .portrait-direction {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 48px;
+            height: 48px;
+            padding: 0;
+            border: none;
+            font: 500 22px/1 system-ui, sans-serif;
+            letter-spacing: -.12em;
+            opacity: .55;
+        }
+        #photoLightbox #portraitViewport .portrait-direction[aria-pressed="true"] {
+            opacity: 1;
+            font-weight: 800;
+        }
+        #photoLightbox #portraitReverse { left: -56px; }
+        #photoLightbox #portraitForward { right: -56px; }
+        @media (max-width: 350px) {
+            #photoLightbox.portrait-mode #lightboxStage > button {
+                width: 34px;
+                padding: 4px;
+                font-size: 20px;
+            }
+            #photoLightbox.portrait-mode #portraitBack { left: 34px; }
+            #photoLightbox.portrait-mode #portraitOriginal { right: 34px; }
+        }
         /* The dialog, its backdrop and fullscreen stage are separate surfaces. */
         #photoLightbox.portrait-mode,
         #photoLightbox.portrait-mode::backdrop,
@@ -316,6 +359,11 @@
     const fullscreenButton = lightbox.querySelector('#toggleFullscreen');
 
     const portraitViewport = lightbox.querySelector('#portraitViewport');
+    const monthNames = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+    const portraitMonth = lightbox.querySelector('#portraitMonth');
+    const portraitYear = lightbox.querySelector('#portraitYear');
+    const reverseButton = lightbox.querySelector('#portraitReverse');
+    const forwardButton = lightbox.querySelector('#portraitForward');
     const portraitStatus = lightbox.querySelector('#portraitStatus');
     const portraitPause = lightbox.querySelector('#portraitPause');
     const portraitBack = lightbox.querySelector('#portraitBack');
@@ -567,7 +615,12 @@
 
     function updatePortraitStatus(p, frame, loading = false) {
         if (playback !== p) return;
-        const date = frame ? `${String(frame.month).padStart(2,'0')}/${frame.year}` : 'Loading…';
+        // Keep the date paired with the visible crop while a new grid loads.
+        const visible = p.displayed || frame;
+        portraitMonth.textContent = visible ? monthNames[visible.month - 1] : '';
+        portraitYear.textContent = visible ? String(visible.year) : '';
+        reverseButton.setAttribute('aria-pressed', String(p.direction === -1));
+        forwardButton.setAttribute('aria-pressed', String(p.direction === 1));
         const flags = [
             loading ? 'loading…' : '',
             p.paused ? 'paused' : '',
@@ -576,13 +629,18 @@
             p.lowResolution ? 'preview' : ''
         ].filter(Boolean);
         const speed = (normalInterval / p.interval).toFixed(2) + '×';
-        portraitStatus.textContent = [date, speed, p.interval.toFixed(2) + 's', ...flags].join(' · ');
+        portraitStatus.textContent = [speed, p.interval.toFixed(2) + 's', ...flags].join(' · ');
         portraitStatus.title = frame && !frame.eyes
             ? 'No usable eye landmarks: original framing'
             : 'Eye-aligned portrait';
-        portraitPause.textContent = p.paused ? '▶' : 'Ⅱ';
+        portraitPause.textContent = p.paused ? (p.direction < 0 ? '◀' : '▶') : 'Ⅱ';
         portraitPause.setAttribute('aria-label', p.paused ? 'Resume playback' : 'Pause playback');
         portraitViewport.title = p.paused ? 'Click to resume' : 'Click to pause';
+    }
+
+    function adjacentGridIndex(p, frame) {
+        const offset = p.direction < 0 ? -frame.month : 13 - frame.month;
+        return (p.index + offset + p.frames.length) % p.frames.length;
     }
 
     function schedulePortrait(p) {
@@ -592,7 +650,7 @@
             if (playback === p) {
                 const frame = p.frames[p.index];
                 const unavailable = p.sourceGrid === frame.url && !p.sourceURL;
-                showPortrait(p.index + (unavailable ? 13 - frame.month : 1));
+                showPortrait(unavailable ? adjacentGridIndex(p, frame) : p.index + p.direction);
             }
         }, Math.round(p.interval * 1000));
     }
@@ -656,9 +714,9 @@
 
     function prefetchNextYear(p, frame) {
         // All remaining months in this grid are already in memory.
-        // Keep one upcoming grid warm, including the wrap to the first year.
+        // Keep one upcoming grid warm, wrapping in either direction.
         if (p.frames.length <= 12) return;
-        const next = p.frames[(p.index + 13 - frame.month) % p.frames.length];
+        const next = p.frames[adjacentGridIndex(p, frame)];
         if (!next || next.url === frame.url || p.prefetchURL === next.url) return;
         p.prefetchURL = next.url;
         p.prefetch = new Image();
@@ -744,7 +802,7 @@
     async function startPortraitPlayback() {
         if (playback || !gridByPhoto.has(current)) return;
         const p = {
-            selectedPhoto: current, frames: [], index: 0, interval: normalInterval,
+            selectedPhoto: current, direction: 1, frames: [], index: 0, interval: normalInterval,
             paused: false, loading: true, lowResolution: false, timer: null, fadeTimer: null,
             sourceGrid: null, sourceURL: null, cancelLoad: null,
             request: 0, activeLayer: -1, displayed: null, prefetch: null, prefetchURL: ''
@@ -835,13 +893,23 @@
         else showFullPhoto();
     }
 
+    // One step immediately, then continue in the selected direction.
+    // Paused playback stays paused so the buttons also work for touch stepping.
+    function setDirection(direction) {
+        const p = playback;
+        if (!p || !p.frames.length) return;
+        p.direction = direction;
+        showPortrait(p.index + direction);
+    }
+    reverseButton.addEventListener('click', () => setDirection(-1));
+    forwardButton.addEventListener('click', () => setDirection(1));
     portraitBack.addEventListener('click', () => stopPortraitPlayback(true));
     portraitOriginal.addEventListener('click', showFullPhoto);
     portraitPause.addEventListener('click', togglePortraitPause);
     lightbox.querySelector('#portraitFaster').addEventListener('click', () => changePortraitSpeed(1));
     lightbox.querySelector('#portraitSlower').addEventListener('click', () => changePortraitSpeed(-1));
     portraitViewport.addEventListener('click', event => {
-        if (!event.target.closest('#portraitHUD')) togglePortraitPause();
+        if (!event.target.closest('#portraitHUD, .portrait-direction')) togglePortraitPause();
     });
 
     function nativeFullscreen() {
