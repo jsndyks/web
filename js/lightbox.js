@@ -1,4 +1,4 @@
-/* Lightbox v7 — chronological portrait playback with eye alignment; existing gallery controls retained. */
+/* Lightbox v8 — chronological portrait playback with eye alignment; existing gallery controls retained. */
 (() => {
     const photos = Array.from(
         document.querySelectorAll('.imgLink a[href], .smallPic a[href]')
@@ -281,6 +281,32 @@
             #photoLightbox #portraitHUD { font-size: 11px; gap: 1px; }
             #photoLightbox #portraitHUD button { font-size: 13px; padding: 5px; }
         }
+
+        /* The dialog, its backdrop and fullscreen stage are separate surfaces. */
+        #photoLightbox.portrait-mode,
+        #photoLightbox.portrait-mode::backdrop,
+        #photoLightbox.portrait-mode #lightboxStage,
+        #photoLightbox.portrait-mode #portraitViewport,
+        #photoLightbox.portrait-mode #portraitViewport .portrait-layer,
+        #photoLightbox.portrait-mode #portraitHUD {
+            background: #fff !important;
+            color: #161616;
+            box-shadow: none;
+        }
+        #photoLightbox.portrait-mode #lightboxStage button,
+        #photoLightbox.portrait-mode #portraitStatus {
+            color: #161616 !important;
+            background: transparent !important;
+            text-shadow: none;
+        }
+        #photoLightbox.portrait-mode #lightboxStage button:hover {
+            background: #eee !important;
+            border-radius: 5px;
+        }
+        #photoLightbox.portrait-mode #lightboxStage button:focus-visible {
+            outline: 2px solid #222;
+            outline-offset: -2px;
+        }
     `;
     document.head.appendChild(style);
     document.body.appendChild(lightbox);
@@ -329,6 +355,7 @@
 
     let calibrationPromise = null;
     let playback = null;
+    const normalInterval = 2;
     const targetEyeX = 0.5;
     const targetEyeY = 0.42;
     const targetEyeDistance = 0.28;
@@ -548,7 +575,8 @@
             frame && !frame.eyes ? 'unaligned' : '',
             p.lowResolution ? 'preview' : ''
         ].filter(Boolean);
-        portraitStatus.textContent = [date, p.interval.toFixed(2) + 's', ...flags].join(' · ');
+        const speed = (normalInterval / p.interval).toFixed(2) + '×';
+        portraitStatus.textContent = [date, speed, p.interval.toFixed(2) + 's', ...flags].join(' · ');
         portraitStatus.title = frame && !frame.eyes
             ? 'No usable eye landmarks: original framing'
             : 'Eye-aligned portrait';
@@ -610,12 +638,17 @@
     }
 
     function prefetchNextYear(p, frame) {
-        if (frame.month < 11 || p.frames.length < 13) return;
+        // All remaining months in this grid are already in memory.
+        // Keep one upcoming grid warm, including the wrap to the first year.
+        if (p.frames.length <= 12) return;
         const next = p.frames[(p.index + 13 - frame.month) % p.frames.length];
         if (!next || next.url === frame.url || p.prefetchURL === next.url) return;
         p.prefetchURL = next.url;
         p.prefetch = new Image();
+        p.prefetch.decoding = 'async';
         p.prefetch.src = next.url;
+        // Warming is optional. Normal playback retries with its usual fallbacks.
+        if (typeof p.prefetch.decode === 'function') p.prefetch.decode().catch(() => {});
     }
 
     async function showPortrait(index) {
@@ -680,18 +713,19 @@
         p.displayed = frame;
         originalURL = frame.url;
         updatePortraitStatus(p, frame);
-        if (!p.paused) prefetchNextYear(p, frame);
+        prefetchNextYear(p, frame);
         schedulePortrait(p);
     }
 
     async function startPortraitPlayback() {
         if (playback || !gridByPhoto.has(current)) return;
         const p = {
-            selectedPhoto: current, frames: [], index: 0, interval: 2,
+            selectedPhoto: current, frames: [], index: 0, interval: normalInterval,
             paused: false, loading: true, lowResolution: false, timer: null, fadeTimer: null,
             request: 0, activeLayer: -1, displayed: null, prefetch: null, prefetchURL: ''
         };
         playback = p;
+        lightbox.classList.add('portrait-mode');
         for (const layer of layers) {
             layer.el.style.opacity = '0';
             layer.el.style.transition = 'none';
@@ -722,6 +756,7 @@
         clearPortraitTimer(p);
         clearPortraitFade(p);
         playback = null;
+        lightbox.classList.remove('portrait-mode');
         p.request++;
         p.prefetch = null;
         for (const layer of layers) {
@@ -750,10 +785,10 @@
         if (!p.paused) schedulePortrait(p);
     }
 
-    function changePortraitSpeed(delta) {
+    function changePortraitSpeed(direction) {
         const p = playback;
         if (!p) return;
-        p.interval = Math.max(0.25, Math.round((p.interval + delta) * 4) / 4);
+        p.interval = Math.max(0.25, Math.round((p.interval - direction * 0.25) * 4) / 4);
         updatePortraitStatus(p, p.displayed || p.frames[p.index], p.loading);
         schedulePortrait(p);
     }
@@ -766,8 +801,8 @@
     portraitBack.addEventListener('click', () => stopPortraitPlayback(true));
     portraitOriginal.addEventListener('click', showFullPhoto);
     portraitPause.addEventListener('click', togglePortraitPause);
-    lightbox.querySelector('#portraitFaster').addEventListener('click', () => changePortraitSpeed(-0.25));
-    lightbox.querySelector('#portraitSlower').addEventListener('click', () => changePortraitSpeed(0.25));
+    lightbox.querySelector('#portraitFaster').addEventListener('click', () => changePortraitSpeed(1));
+    lightbox.querySelector('#portraitSlower').addEventListener('click', () => changePortraitSpeed(-1));
     portraitViewport.addEventListener('click', event => {
         if (!event.target.closest('#portraitHUD')) togglePortraitPause();
     });
@@ -877,10 +912,10 @@
             else showPhoto(current + 1);
         } else if (playback && event.key === 'ArrowUp') {
             event.preventDefault();
-            changePortraitSpeed(-0.25);
+            changePortraitSpeed(1);
         } else if (playback && event.key === 'ArrowDown') {
             event.preventDefault();
-            changePortraitSpeed(0.25);
+            changePortraitSpeed(-1);
         } else if (playback && event.key === ' ') {
             event.preventDefault();
             togglePortraitPause();
